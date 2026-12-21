@@ -19,7 +19,7 @@ LAYOUT: full-bleed 3D, a small brand line top-left, a quiet icon rail bottom-rig
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:#cfdde3;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
-#c{position:fixed;inset:0;touch-action:none}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #labels{position:fixed;inset:0;pointer-events:none}
 .brand{position:fixed;top:max(14px,env(safe-area-inset-top));left:16px;z-index:5;color:#17201e;text-shadow:0 1px 0 #fff8}
 .brand{display:flex;align-items:center;gap:10px;background:#ffffffb8;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:7px 14px 7px 9px;border-radius:14px;box-shadow:0 2px 12px #0001}
@@ -147,17 +147,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfdde3;color:var(--in
 </article>
 <script type="module">
 {
-const THREE = await import('three');
-const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
-const { CSS2DRenderer, CSS2DObject } = await import('three/addons/renderers/CSS2DRenderer.js');
-const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
-const { LineSegments2 } = await import('three/addons/lines/LineSegments2.js');
-const { LineSegmentsGeometry } = await import('three/addons/lines/LineSegmentsGeometry.js');
-const { LineMaterial } = await import('three/addons/lines/LineMaterial.js');
+// phones and tablets get a light build: smaller files, fewer polygons, cheaper shading
+const fine = matchMedia('(pointer:fine)').matches && innerWidth > 900;
+if (!fine) for (const f of ['m_altura.webp', 'm_color_0_0.webp', 'm_color_0_1.webp', 'm_color_1_0.webp', 'm_color_1_1.webp', 'm_mascaras.webp', 'm_neblina.webp', 'vias.json', 'data.json']) {
+  const l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = f; document.head.append(l); }
+const [THREE, { OrbitControls }, { RoomEnvironment }, { LineSegments2 }, { LineSegmentsGeometry }, { LineMaterial }] = await Promise.all([
+  import('three'), import('three/addons/controls/OrbitControls.js'), import('three/addons/environments/RoomEnvironment.js'),
+  import('three/addons/lines/LineSegments2.js'), import('three/addons/lines/LineSegmentsGeometry.js'), import('three/addons/lines/LineMaterial.js')]);
 const $ = s => document.querySelector(s);
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2.5));
+let pr = Math.min(devicePixelRatio, fine ? 2.5 : 1.75); renderer.setPixelRatio(pr);
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.88;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
@@ -175,7 +175,7 @@ controls.minDistance = .7; controls.maxDistance = 650; controls.maxPolarAngle = 
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35;
 scene.add(new THREE.HemisphereLight(0xdfeeff, 0x5d5440, .9));
 const sun = new THREE.DirectionalLight(0xfff2dc, 3.0); sun.position.set(-175, 165, 55); sun.castShadow = true;
-sun.shadow.mapSize.set(matchMedia('(pointer:fine)').matches ? 4096 : 2048, matchMedia('(pointer:fine)').matches ? 4096 : 2048);
+sun.shadow.mapSize.set(fine ? 4096 : 2048, fine ? 4096 : 2048);
 Object.assign(sun.shadow.camera, { left: -135, right: 135, top: 135, bottom: -135, near: 50, far: 600 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = .25; scene.add(sun);
 scene.fog = new THREE.Fog(0xd6e4ea, 500, 1400);
 const floor = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.MeshStandardMaterial({ color: 0xc9cfcc, roughness: 1 })); floor.receiveShadow = true;
@@ -186,25 +186,29 @@ const layers = { riosN: [], viasN: [], mun: [], poi: [], veredas: [] };
 
 // load
 const prog = p => { $('#pt').textContent = Math.round(p * 100) + '%'; $('#bar i').style.width = (p * 100) + '%'; };
-const fine = matchMedia('(pointer:fine)').matches && innerWidth > 900;
-const HFILE = fine ? 'altura4k.png' : 'altura.png';
-const CFILES = ['color_0_0.jpg', 'color_0_1.jpg', 'color_1_0.jpg', 'color_1_1.jpg'];
-const TOTAL = (fine ? 23412382 : 6255064) + 17208251 + 9505511 + 117242;
+const HFILE = fine ? 'altura4k.png' : 'm_altura.webp';
+const CFILES = ['0_0', '0_1', '1_0', '1_1'].map(k => fine ? `color_${k}.jpg` : `m_color_${k}.webp`);
+const TOTAL = fine ? 23412382 + 17208251 + 9505511 + 117242 : 4812823;
 const got = {}; const tick = () => prog(Math.min(.97, Object.values(got).reduce((a, b) => a + b, 0) / TOTAL));
 async function blob(url) {
   const r = await fetch(url); if (!r.ok) throw new Error(url); const rd = r.body.getReader(); const ch = [];
   for (;;) { const { done, value } = await rd.read(); if (done) break; ch.push(value); got[url] = (got[url] || 0) + value.length; tick(); }
   return new Blob(ch);
 }
-const bitmap = async (url, raw, size) => createImageBitmap(await blob(url), Object.assign(raw ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : {}, size ? { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' } : {}));
-let hb, cbs, mb, data, info, vias, lims, blds;
-try { [hb, cbs, mb, data, info, vias, lims, blds] = await Promise.all([bitmap(HFILE, true), Promise.all(CFILES.map(f => bitmap(f, false, fine ? 0 : 2048))), bitmap('mascaras.png', true), fetch('data.json').then(r => r.json()), fetch('altura.json').then(r => r.json()), blob('vias.json').then(b => b.text()).then(JSON.parse), fetch('limites.json').then(r => r.ok ? r.json() : null).catch(() => null), blob('edificios.json').then(b => b.text()).then(JSON.parse).catch(() => null)]); }
+const bitmap = async (url, raw) => createImageBitmap(await blob(url), raw ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : {});
+let hb, cbs, mb, vb, data, info, vias, lims, blds;
+try { [hb, cbs, mb, vb, data, info, vias, lims, blds] = await Promise.all([bitmap(HFILE, true), Promise.all(CFILES.map(f => bitmap(f, false))), bitmap(fine ? 'mascaras.png' : 'm_mascaras.webp', true), fine ? null : bitmap('m_neblina.webp', true), fetch('data.json').then(r => r.json()), fetch('altura.json').then(r => r.json()), blob('vias.json').then(b => b.text()).then(JSON.parse), fetch('limites.json').then(r => r.ok ? r.json() : null).catch(() => null), blob('edificios.json').then(b => b.text()).then(JSON.parse).catch(() => null)]); }
 catch (e) { $('#pl').textContent = 'No se pudo cargar el modelo. Recarga la página.'; throw e; }
 $('#pl').textContent = 'Preparando el relieve…'; prog(.98); await new Promise(r => setTimeout(r, 30));
 // heights, 16 bits in red+green
 const HN = hb.width; const cvH = new OffscreenCanvas(HN, HN); const cx = cvH.getContext('2d', { willReadFrequently: true }); cx.drawImage(hb, 0, 0);
 const px = cx.getImageData(0, 0, HN, HN).data; const Hh = new Float32Array(HN * HN); const span = info.zmax - info.zmin;
-for (let i = 0; i < HN * HN; i++) Hh[i] = info.zmin + ((px[i*4] << 8) | px[i*4+1]) / 65535 * span;
+if (fine) for (let i = 0; i < HN * HN; i++) Hh[i] = info.zmin + ((px[i*4] << 8) | px[i*4+1]) / 65535 * span;
+else { // phone file: 14-bit heights stored as differences from their neighbours
+  const q = new Int32Array(HN * HN);
+  for (let j = 0, i = 0; j < HN; j++) for (let x = 0; x < HN; x++, i++) { const z = (px[i*4] << 8) | px[i*4+1], d = z & 1 ? -((z + 1) >> 1) : z >> 1;
+    q[i] = d + (j ? (x ? q[i-1] + q[i-HN] - q[i-HN-1] : q[i-HN]) : (x ? q[i-1] : 0)); Hh[i] = info.zmin + q[i] / 16383 * span; }
+}
 const Lb = info.L, BASE = info.base, cell = 2 * Lb / (HN - 1);
 // object-space normal map at full height resolution
 const nm = new ImageData(HN, HN); const nd = nm.data;
@@ -214,20 +218,27 @@ for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
   const k = (j*HN + i) * 4; nd[k] = (x*.5+.5)*255; nd[k+1] = (y*.5+.5)*255; nd[k+2] = (z*.5+.5)*255; nd[k+3] = 255;
 }
 const cvN = document.createElement('canvas'); cvN.width = cvN.height = HN; cvN.getContext('2d').putImageData(nm, 0, 0);
-const maxA = renderer.capabilities.getMaxAnisotropy();
+const maxA = Math.min(renderer.capabilities.getMaxAnisotropy(), fine ? 16 : 4);
 const tex = (src, srgb) => { const t = new THREE.CanvasTexture(src); t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxA; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
-const nTex = tex(cvN, false), mTex = tex(mb, false), cTiles = cbs.map(b => tex(b, true));
+const nTex = tex(cvN, false), mTex = tex(mb, false), cTiles = cbs.map(b => tex(b, true)), vTex = vb ? tex(vb, false) : null;
 const clamp01 = x => Math.min(Math.max(x, 0), 1);
-const hAt = (u, v) => { const x = u * (HN - 1), y = v * (HN - 1), i = Math.min(x | 0, HN - 2), j = Math.min(y | 0, HN - 2), fx = x - i, fy = y - j;
+const T = info.tiles || 2, GT = fine ? 1024 : 384;
+let hAt = (u, v) => { const x = u * (HN - 1), y = v * (HN - 1), i = Math.min(x | 0, HN - 2), j = Math.min(y | 0, HN - 2), fx = x - i, fy = y - j;
   const a = Hh[j*HN+i], b = Hh[j*HN+i+1], c = Hh[(j+1)*HN+i], d = Hh[(j+1)*HN+i+1]; return a*(1-fx)*(1-fy) + b*fx*(1-fy) + c*(1-fx)*fy + d*fx*fy; };
+if (!fine) { // sample the same grid the phone mesh uses, so roads and pins sit exactly on it
+  const M = T * (GT - 1) + 1, G = new Float32Array(M * M), h0 = hAt;
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) G[j*M + i] = h0(i / (M-1), j / (M-1));
+  hAt = (u, v) => { const x = u * (M-1), y = v * (M-1), i = Math.min(x | 0, M-2), j = Math.min(y | 0, M-2), fx = x - i, fy = y - j, a = G[j*M+i], b = G[j*M+i+1], c = G[(j+1)*M+i], d = G[(j+1)*M+i+1];
+    return fx + fy <= 1 ? a + (b-a)*fx + (c-a)*fy : d + (c-d)*(1-fx) + (b-d)*(1-fy); };
+}
 const blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); blank.needsUpdate = true;
-const U = { time: { value: 0 }, real: { value: 1 }, cloudsOn: { value: 1 }, mistOn: { value: 1 }, nmapG: { value: nTex }, masks: { value: mTex }, maq: { value: blank }, LB: { value: Lb } };
+const U = { time: { value: 0 }, real: { value: 1 }, cloudsOn: { value: 1 }, mistOn: { value: 1 }, nmapG: { value: nTex }, masks: { value: mTex }, mistT: { value: vTex }, maq: { value: blank }, LB: { value: Lb } };
 // shared shader: global normal map + masks, sharp procedural detail that only appears when zoomed in
 const GLSL_NOISE = `
 float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++){ s += a*vn(p); p = p*2.03 + 17.1; a *= .5; } return s; }
+float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < ${fine ? 4 : 3}; i++){ s += a*vn(p); p = p*2.03 + 17.1; a *= .5; } return s${fine ? '' : ' * 1.0714'}; }
 float clouds(vec2 xz){ return smoothstep(.56, .8, fbm(xz*.045 + vec2(time*.008, time*.003))); }`;
 function terrainMaterial(map) {
   const m = new THREE.MeshStandardMaterial({ map, roughness: .93, metalness: 0 });
@@ -235,14 +246,15 @@ function terrainMaterial(map) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed,1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float time; uniform float real; uniform float LB; uniform float cloudsOn; uniform float mistOn; uniform sampler2D nmapG; uniform sampler2D masks; uniform sampler2D maq; varying vec3 vW;' + GLSL_NOISE)
+      .replace('#include <common>', '#include <common>\nuniform float time; uniform float real; uniform float LB; uniform float cloudsOn; uniform float mistOn; uniform sampler2D nmapG; uniform sampler2D masks; uniform sampler2D mistT; uniform sampler2D maq; varying vec3 vW;' + GLSL_NOISE)
       .replace('#include <map_fragment>', `vec2 guv = (vW.xz + LB) / (2.0*LB);
-        vec4 MK4 = texture2D(masks, guv); vec3 MK = MK4.rgb; float wm = MK.r, fm = MK.g, cm = MK.b, vm = MK4.a;
+        vec4 MK4 = texture2D(masks, guv); vec3 MK = MK4.rgb; float wm = MK.r, fm = MK.g, cm = MK.b, vm = ${fine ? 'MK4.a' : 'texture2D(mistT, guv).r'};
         vec4 texelColor = real > .5 ? texture2D(map, vMapUv) : texture2D(maq, guv);
         // detail fades in only where a texel of the base texture covers more than ~1 pixel
         float zoom = 1.0 - smoothstep(0.006, 0.03, length(fwidth(vW.xz)));
         float zoom2 = 1.0 - smoothstep(0.002, 0.01, length(fwidth(vW.xz)));
-        float dG = fbm(vW.xz*9.0) - .5, dF = fbm(vW.xz*38.0) - .5, dX = vn(vW.xz*120.0) - .5;
+        float dG = 0., dF = 0., dX = 0.;
+        ${fine ? '' : 'if (zoom > 0.)'} { dG = fbm(vW.xz*9.0) - .5; dF = fbm(vW.xz*38.0) - .5; dX = vn(vW.xz*120.0) - .5; }
         vec2 blk = floor(vW.xz*9.0); float roof = h21(blk); float street = step(.16, fract(vW.x*9.0)) * step(.16, fract(vW.z*9.0));
         vec3 dc = vec3(1.0);
         dc *= 1.0 + real*(1.-fm)*(1.-cm)*(1.-wm)*(dG*.28*zoom + dF*.30*zoom2 + dX*.16*zoom2);
@@ -256,12 +268,12 @@ function terrainMaterial(map) {
       .replace('#include <normal_fragment_maps>', `vec3 nObj = texture2D(nmapG, guv).xyz * 2.0 - 1.0;
         normal = normalize((viewMatrix * vec4(nObj, 0.0)).xyz);
         // fine bump from the same detail noise, screen-space so it stays crisp at any zoom
-        float bh = real * ((1.-wm)*(1.-cm)*(fbm(vW.xz*38.0)*.6 + vn(vW.xz*120.0)*.25) + fm*fbm(vW.xz*60.0)*.9);
+        float bh = ${fine ? 'real * ((1.-wm)*(1.-cm)*(fbm(vW.xz*38.0)*.6 + vn(vW.xz*120.0)*.25) + fm*fbm(vW.xz*60.0)*.9)' : 'real * ((1.-wm)*(1.-cm)*((dF+.5)*.6 + (dX+.5)*.25) + fm*(dF+.5)*.9)'};
         vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
         vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
         vec3 grd = sign(det) * (dFdx(bh)*r1 + dFdy(bh)*r2);
         normal = normalize(abs(det)*normal - grd * .06 * zoom);`)
-      .replace('#include <fog_fragment>', `float mist = real * mistOn * vm * smoothstep(.25, .75, fbm(vW.xz*.09 + vec2(time*.012, 0.))) * .55;
+      .replace('#include <fog_fragment>', `float mist = 0.; if (vm * mistOn * real > .004) mist = real * mistOn * vm * smoothstep(.25, .75, fbm(vW.xz*.09 + vec2(time*.012, 0.))) * .55;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.9,.93,.95), mist);
         #include <fog_fragment>`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -274,7 +286,6 @@ function terrainMaterial(map) {
   return m;
 }
 // terrain in 2 x 2 tiles, each with its own 4096 colour texture (8192 in total)
-const T = info.tiles || 2, GT = fine ? 1024 : 512;
 const terrMats = [];
 for (let tj = 0; tj < T; tj++) for (let ti = 0; ti < T; ti++) {
   const pos = new Float32Array(GT*GT*3), uv = new Float32Array(GT*GT*2), nor = new Float32Array(GT*GT*3);
@@ -418,7 +429,7 @@ const fsEl = document.documentElement;
 async function goFull() {
   try { if (document.fullscreenElement || document.webkitFullscreenElement) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
     await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl); }
-  catch (e) { $('#mode').textContent = 'Usa Ctrl + Cmd + F para pantalla completa'; $('#mode').classList.add('on'); setTimeout(() => $('#mode').classList.remove('on'), 3000); }
+  catch (e) { if (!matchMedia('(pointer:fine)').matches) return; $('#mode').textContent = 'Usa Ctrl + Cmd + F para pantalla completa'; $('#mode').classList.add('on'); setTimeout(() => $('#mode').classList.remove('on'), 3000); }
 }
 $('#bFull').onclick = goFull;
 // pins: real 3D pins standing on the relief, hidden by mountains like any object
@@ -452,7 +463,7 @@ function pin(cls, name, color, p, layer, onTap, tier) {
   const g = new THREE.Group(); g.position.copy(P);
   const headM = new THREE.MeshStandardMaterial({ color, roughness: .35, emissive: color, emissiveIntensity: .2 });
   const stem = new THREE.Mesh(stemG, stemM), head = new THREE.Mesh(headG, headM), foot = new THREE.Mesh(footG, footM);
-  head.position.y = 1.08; foot.position.y = .01; stem.castShadow = head.castShadow = true;
+  head.position.y = 1.08; foot.position.y = .01; stem.castShadow = head.castShadow = fine;
   g.add(foot, stem, head); scene.add(g);
   const L = labelTex(name, cls);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: L.t, transparent: true, depthTest: true, toneMapped: false, fog: false }));
@@ -551,7 +562,8 @@ for (const cb of document.querySelectorAll('#panel input')) cb.onchange = () => 
 let tour = null;
 const PT = id => { const p = data.pts.find(q => q.id === id); return p ? p._rec.P.clone() : HOME.t.clone(); };
 function startTour() {
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const far = innerWidth < innerHeight ? 1.4 : 1;            // upright phones see a narrow slice: step back a little
+  const V = (x, y, z) => new THREE.Vector3(x, y, z).multiplyScalar(far);
   const fio = PT('fiordo'), abr = PT('abriaqui'), par = PT('paramo'), hor = PT('horqueta');
   const K = [
     { C: camera.position.clone(), T: controls.target.clone() },
@@ -570,7 +582,11 @@ function endTour(skipped) {
   if (skipped) fly = { t0: performance.now(), d: 1200, ps: camera.position.clone(), ts: controls.target.clone(), pe: HOME.p.clone(), te: HOME.t.clone() };
 }
 $('#skip').onclick = () => endTour(true);
-canvas.addEventListener('pointerdown', () => { if (tour) endTour(true); }, true);
+// a mouse press ends the tour; on touch screens only a deliberate drag does, not a brush of the finger
+let t0 = null;
+canvas.addEventListener('pointerdown', e => { if (!tour) return; if (e.pointerType === 'mouse') endTour(true); else { t0 = [e.clientX, e.clientY]; down = null; } });
+canvas.addEventListener('pointermove', e => { if (tour && t0 && Math.hypot(e.clientX - t0[0], e.clientY - t0[1]) > 40) { t0 = null; endTour(true); } });
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { t0 = null; });
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // start
 $('#go').disabled = false; $('#pl').textContent = 'Modelo listo';
@@ -578,13 +594,20 @@ $('#go').onclick = () => { goFull(); started = true; $('#start').remove(); setNa
 let started = false;
 function size() { const w = innerWidth, h = innerHeight; fitHome(); if (!started) camera.position.copy(HOME.p); renderer.setSize(w, h, false); for (const rd of roads) { rd.mat.resolution.set(w, h); if (rd.cmat) rd.cmat.resolution.set(w, h); } for (const L of [...limLines, ...fjord]) L.mat.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
+if (!fine) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; } // the land and the sun do not move: one shadow pass is enough
+let fN = 0, fT = 0;
+function adapt(dt) { // phones: if frames run slow, draw fewer pixels
+  if (fine || !started || dt > .5) return; fT += dt; if (++fN < 20) return;
+  const avg = fT / fN; fN = fT = 0;
+  if (avg > .034 && pr > .8) { pr = Math.max(.8, pr * (avg > .06 ? .7 : .85)); renderer.setPixelRatio(pr); }
+}
 const clock = new THREE.Clock(); const ng = document.getElementById('ng');
 const nA = new THREE.Vector3(), nB = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
-  const dt = clock.getDelta(); if (!reduce) U.time.value += dt;
+  const dt = clock.getDelta(); adapt(dt); if (!reduce) U.time.value += dt;
   if (fly) { const k = Math.min(1, (performance.now() - fly.t0) / fly.d), e = ease(k);
     camera.position.lerpVectors(fly.ps, fly.pe, e); controls.target.lerpVectors(fly.ts, fly.te, e); if (k >= 1) fly = null; }
-  if (tour) { tour.e += Math.min(dt, .05) * 1000; const k = Math.min(1, tour.e / tour.d); tour.step(k); if (k >= 1) endTour(false); }
+  if (tour) { tour.e += Math.min(dt, fine ? .05 : .5) * 1000; const k = Math.min(1, tour.e / tour.d); tour.step(k); if (k >= 1) endTour(false); }
   else controls.update();
   const k = 2 * Math.tan(camera.fov * Math.PI / 360) / innerHeight, W = innerWidth, Hh2 = innerHeight, placed = [];
   for (const r of order) {
